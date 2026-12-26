@@ -373,10 +373,13 @@ For each resolved vehicle:
 Feed empty ⇒ `Warn`.
 
 **6. Trip-update sampling.** Take `sampleSize` trip updates from the parsed
-TripUpdates feed. For a `StopTimeUpdate` with a predicted arrival/departure,
-query **arrivals-and-departures-for-stop** for that (normalized) stop and
-confirm an arrival/departure whose `tripId` matches the trip update's `trip_id`.
-In-feed-but-absent ⇒ `Fail`. No usable stop-time-update ⇒ `Warn`. (v1 uses
+TripUpdates feed. For the first `StopTimeUpdate` predicted in the next 30 minutes
+(the endpoint only lists trips due around now), query
+**arrivals-and-departures-for-stop** for that (normalized) stop and confirm an
+arrival/departure whose `tripId` matches the trip update's `trip_id`. A stop
+unknown under the trip's agency is retried under the feed's other agencies.
+In-feed-but-absent ⇒ `Fail`, or `Warn` when the feed gives delays without times.
+No usable stop-time-update ⇒ `Warn`. (v1 uses
 `arrivals-and-departures-for-stop` only; `trip-details` deferred.)
 
 **7. Service-alert cross-reference** (the flakiest check). Take `sampleSize`

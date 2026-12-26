@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	gtfs "github.com/OneBusAway/go-gtfs"
 	onebusaway "github.com/OneBusAway/go-sdk"
@@ -47,12 +48,18 @@ func alertSrcForStop() *SourceContext {
 	return s
 }
 
-// tripUpdateSrcForStop builds a source predicting trip T1 at stop ST1.
+// predictedIn returns a stop-time event d from now.
+func predictedIn(d time.Duration) *gtfs.StopTimeEvent {
+	at := time.Now().Add(d)
+	return &gtfs.StopTimeEvent{Time: &at}
+}
+
+// tripUpdateSrcForStop builds a source predicting trip T1 at stop ST1 shortly.
 func tripUpdateSrcForStop() *SourceContext {
 	s := baseSrc()
 	s.TripUpdates = &gtfs.Realtime{Trips: []gtfs.Trip{{
 		ID:              gtfs.TripID{ID: "T1", RouteID: "R1"},
-		StopTimeUpdates: []gtfs.StopTimeUpdate{{StopID: strp("ST1"), Arrival: &gtfs.StopTimeEvent{}}},
+		StopTimeUpdates: []gtfs.StopTimeUpdate{{StopID: strp("ST1"), Arrival: predictedIn(5 * time.Minute)}},
 	}}}
 	return s
 }
