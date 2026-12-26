@@ -362,7 +362,8 @@ For each resolved vehicle:
   populated ⇒ `Fail`.
 - **trip-for-vehicle**: returns a trip whose `tripId` matches (normalized) the
   feed vehicle's `trip_id`. No matching trip ⇒ `Fail`; empty/no current trip ⇒
-  `Warn`.
+  `Warn`. Also `Warn` during a layover, when the feed already names the next trip
+  of the block and the API still names the previous one.
 - **trips-for-location**: queried with a bounding box around the vehicle's
   lat/lon — `Lat`, `Lon`, and required `LatSpan`/`LonSpan` (default span
   `0.01°` ≈ 1.1 km, configurable as `locationSpan`); **there is no radius

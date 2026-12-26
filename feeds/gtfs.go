@@ -3,6 +3,7 @@ package feeds
 import (
 	"sort"
 	"time"
+	_ "time/tzdata" // the runtime image has no zoneinfo
 
 	gtfs "github.com/OneBusAway/go-gtfs"
 )
@@ -15,6 +16,7 @@ type ParsedStatic struct {
 	AgencyNames map[string]string // agency id -> name
 	tripAgency  map[string]string // raw trip id -> agency id
 	routeAgency map[string]string // raw route id -> agency id
+	trips       map[string]*gtfs.ScheduledTrip
 }
 
 // ParseStatic parses a GTFS zip (bytes) and builds the agency indexes.
@@ -32,6 +34,7 @@ func parsedStaticFrom(s *gtfs.Static) *ParsedStatic {
 		AgencyNames: map[string]string{},
 		tripAgency:  map[string]string{},
 		routeAgency: map[string]string{},
+		trips:       make(map[string]*gtfs.ScheduledTrip, len(s.Trips)),
 	}
 	seen := map[string]bool{}
 	for i := range s.Agencies {
@@ -51,6 +54,7 @@ func parsedStaticFrom(s *gtfs.Static) *ParsedStatic {
 	}
 	for i := range s.Trips {
 		tr := &s.Trips[i]
+		p.trips[tr.ID] = tr
 		if tr.Route != nil && tr.Route.Agency != nil {
 			p.tripAgency[tr.ID] = tr.Route.Agency.Id
 		}
@@ -68,6 +72,36 @@ func (p *ParsedStatic) AgencyForTrip(tripID string) (string, bool) {
 func (p *ParsedStatic) AgencyForRoute(routeID string) (string, bool) {
 	a, ok := p.routeAgency[routeID]
 	return a, ok
+}
+
+// IsLayover reports whether a vehicle that has finished prevTrip is waiting to
+// start nextTrip: both run in the same block, prevTrip comes first, and nextTrip
+// is not scheduled to have left yet. Arguments are raw trip ids. It is false when
+// the schedule doesn't say.
+func (p *ParsedStatic) IsLayover(prevTrip, nextTrip string, now time.Time) bool {
+	prev, next := p.trips[prevTrip], p.trips[nextTrip]
+	if prev == nil || next == nil || next.BlockID == "" || prev.BlockID != next.BlockID ||
+		len(prev.StopTimes) == 0 || len(next.StopTimes) == 0 || len(p.Static.Agencies) == 0 {
+		return false
+	}
+	starts := next.StopTimes[0].DepartureTime
+	if prev.StopTimes[0].DepartureTime >= starts {
+		return false
+	}
+	tz, err := time.LoadLocation(p.Static.Agencies[0].Timezone)
+	if err != nil {
+		return false
+	}
+	// GTFS times count from noon minus 12h and can pass 24h, so the trip may belong
+	// to today or yesterday; the start nearest to now is the one being run.
+	y, m, d := now.In(tz).Date()
+	today := time.Date(y, m, d, 12, 0, 0, 0, tz).Add(starts - 12*time.Hour)
+	yesterday := time.Date(y, m, d-1, 12, 0, 0, 0, tz).Add(starts - 12*time.Hour)
+	start := today
+	if yesterday.Sub(now).Abs() < today.Sub(now).Abs() {
+		start = yesterday
+	}
+	return now.Before(start)
 }
 
 // ParseRealtime parses a GTFS-realtime feed, interpreting timestamps as UTC.
