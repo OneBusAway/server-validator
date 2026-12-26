@@ -3,6 +3,7 @@ package validator
 import (
 	"context"
 	"fmt"
+	"time"
 
 	gtfs "github.com/OneBusAway/go-gtfs"
 	onebusaway "github.com/OneBusAway/go-sdk"
@@ -103,6 +104,11 @@ func (vehicleSamplingCheck) Run(ctx context.Context, vc *ValidationContext, src 
 			out = append(out, Result{Check: name + "/trip-for-vehicle", Source: src.Label, Status: Warn,
 				Message: fmt.Sprintf("trip-for-vehicle returned no current trip for vehicle %q", rawVeh),
 				Details: map[string]any{"vehicleId": obaVeh}})
+		case src.Static.IsLayover(RawID(tfv.Data.Entry.TripID), rawTrip, time.Now()):
+			// Between trips, feeds tend to name the coming trip and OBA the last one.
+			out = append(out, Result{Check: name + "/trip-for-vehicle", Source: src.Label, Status: Warn,
+				Message: fmt.Sprintf("vehicle %q is between trips of its block: trip-for-vehicle returned %q, feed says %q, which hasn't started", rawVeh, tfv.Data.Entry.TripID, rawTrip),
+				Details: map[string]any{"apiTripId": tfv.Data.Entry.TripID, "feedTripId": rawTrip}})
 		default:
 			out = append(out, Result{Check: name + "/trip-for-vehicle", Source: src.Label, Status: Fail,
 				Message: fmt.Sprintf("trip-for-vehicle returned %q, feed says %q", tfv.Data.Entry.TripID, rawTrip),

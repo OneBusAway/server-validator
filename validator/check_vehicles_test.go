@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	gtfs "github.com/OneBusAway/go-gtfs"
 
@@ -85,6 +86,47 @@ func TestVehicleSamplingNullResponses(t *testing.T) {
 			results := vehicleSamplingCheck{}.Run(context.Background(), vc, vehicleSrcForTest())
 			if !hasStatus(results, tc.wantCheck, tc.want) {
 				t.Errorf("null %s: want %v on %s, got %+v", tc.nullPath, tc.want, tc.wantCheck, results)
+			}
+		})
+	}
+}
+
+// During a layover the feed names the block's next trip and OBA still names the
+// last one. Once the next trip is due to have left, that is a real mismatch.
+func TestVehicleSamplingLayover(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		starts time.Duration // T1's departure, relative to now
+		want   Status
+	}{
+		{"next trip not started", 10 * time.Minute, Warn},
+		{"next trip under way", -10 * time.Minute, Fail},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			now := time.Now().UTC()
+			// Yesterday's noon-12h plus a time past 24h, so no run crosses midnight.
+			sinceStart := 24*time.Hour + now.Sub(now.Truncate(24*time.Hour)) + tc.starts
+			agency := gtfs.Agency{Id: "KCM", Timezone: "UTC"}
+			route := gtfs.Route{Id: "R1", Agency: &agency}
+			static, err := feeds.ParseStaticFromStruct(&gtfs.Static{
+				Agencies: []gtfs.Agency{agency},
+				Routes:   []gtfs.Route{route},
+				Trips: []gtfs.ScheduledTrip{
+					{ID: "T0", Route: &route, BlockID: "B1", StopTimes: []gtfs.ScheduledStopTime{{DepartureTime: sinceStart - time.Hour}}},
+					{ID: "T1", Route: &route, BlockID: "B1", StopTimes: []gtfs.ScheduledStopTime{{DepartureTime: sinceStart}}},
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			src := vehicleSrcForTest()
+			src.Static = static
+			bodies := vehicleValidBodies()
+			bodies["trip-for-vehicle"] = `{"data":{"entry":{"tripId":"1_T0"}}}`
+			vc := &ValidationContext{Config: cfgForTest("test"), Client: vehicleClient(t, bodies)}
+			results := vehicleSamplingCheck{}.Run(context.Background(), vc, src)
+			if !hasStatus(results, "trip-for-vehicle", tc.want) {
+				t.Errorf("want %v, got %+v", tc.want, results)
 			}
 		})
 	}
